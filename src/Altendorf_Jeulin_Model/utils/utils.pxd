@@ -13,10 +13,12 @@ cdef double cdirection(Ball a, Ball b, double * dir_x, double * dir_y, double * 
 
 cpdef cnp.ndarray discretize_spheres_periodic(
         object fiber_system,
-        int i_x, int i_y, int i_z
+        int i_x, int i_y, int i_z,
+        float scale
 )
 cpdef cnp.ndarray discretize_spheres_nonperiodic(
         object fiber_system,
-        int i_x, int i_y, int i_z
+        int i_x, int i_y, int i_z,
+        float scale
 )
 cdef double clip(double val) noexcept nogil

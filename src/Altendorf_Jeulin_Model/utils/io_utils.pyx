@@ -94,9 +94,9 @@ def save_fibers_as_image(
     image_shape = np.array([d / scale for d in domain], dtype=int)
 
     if is_periodic:
-        image = discretize_spheres_periodic(fiber_system, image_shape[0], image_shape[1], image_shape[2])
+        image = discretize_spheres_periodic(fiber_system, image_shape[0], image_shape[1], image_shape[2], scale)
     else:
-        image = discretize_spheres_nonperiodic(fiber_system, image_shape[0], image_shape[1], image_shape[2])
+        image = discretize_spheres_nonperiodic(fiber_system, image_shape[0], image_shape[1], image_shape[2], scale)
 
     image = np.transpose(image, (2, 1, 0))
     if path.endswith(".tif") or path.endswith(".tiff"):

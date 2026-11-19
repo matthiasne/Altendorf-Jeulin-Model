@@ -199,9 +199,9 @@ def volume_fraction(
         volume fraction in [0, 1]
     """
     if is_periodic:
-        image = discretize_spheres_periodic(fiber_system, shape[0], shape[1], shape[2])
+        image = discretize_spheres_periodic(fiber_system, shape[0], shape[1], shape[2], 1.0)
     else:
-        image = discretize_spheres_nonperiodic(fiber_system, shape[0], shape[1], shape[2])
+        image = discretize_spheres_nonperiodic(fiber_system, shape[0], shape[1], shape[2], 1.0)
     return image.mean()
 
 

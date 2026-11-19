@@ -236,7 +236,7 @@ def cut_border(fs: list[Fiber], image_size, boundary_size: int) -> list[Fiber]:
 
 cpdef cnp.ndarray[cnp.uint8_t, ndim=3] discretize_spheres_periodic(
         object fiber_system,
-        int i_x, int i_y, int i_z
+        int i_x, int i_y, int i_z, float scale
 ):
     """
     Rasterizes a fiber system to a uint8 image with periodic boundary conditions.
@@ -255,6 +255,8 @@ cpdef cnp.ndarray[cnp.uint8_t, ndim=3] discretize_spheres_periodic(
         Image size along the y axis in voxels
     :param i_z: int
         Image size along the z axis in voxels
+    :param scale: float, default: 1.0
+        Factor for scaling the fiber system
     :return: np.ndarray of shape (i_x, i_y, i_z), dtype uint8
         Binary image; 1 where at least one ball covers the voxel, 0 elsewhere
     """
@@ -267,13 +269,13 @@ cpdef cnp.ndarray[cnp.uint8_t, ndim=3] discretize_spheres_periodic(
 
     for fiber in fiber_system:
         for ball in fiber.balls:
-            r = ball.radius
+            r = ball.radius/scale
             if r < DBL_EPSILON:
                 continue
             r_square = r * r
-            c_x = ball.coordinate[0]
-            c_y = ball.coordinate[1]
-            c_z = ball.coordinate[2]
+            c_x = ball.coordinate[0]/scale
+            c_y = ball.coordinate[1]/scale
+            c_z = ball.coordinate[2]/scale
             i_min = int(c_x - r) - 1
             i_max = int(c_x + r) + 1
             j_min = int(c_y - r) - 1
@@ -298,7 +300,7 @@ cpdef cnp.ndarray[cnp.uint8_t, ndim=3] discretize_spheres_periodic(
     return image
 
 cpdef cnp.ndarray[cnp.uint8_t, ndim=3] discretize_spheres_nonperiodic(
-        object fiber_system, int i_x, int i_y, int i_z
+        object fiber_system, int i_x, int i_y, int i_z, float scale
 ):
     """
     Rasterizes a fiber system to a uint8 image without periodic boundary conditions.
@@ -317,6 +319,8 @@ cpdef cnp.ndarray[cnp.uint8_t, ndim=3] discretize_spheres_nonperiodic(
         Image size along the y axis in voxels
     :param i_z: int
         Image size along the z axis in voxels
+    :param scale: float, default: 1.0
+        Factor for scaling the fiber system
     :return: np.ndarray of shape (i_x, i_y, i_z), dtype uint8
         Binary image; 1 where at least one ball covers the voxel, 0 elsewhere
     """
@@ -329,13 +333,13 @@ cpdef cnp.ndarray[cnp.uint8_t, ndim=3] discretize_spheres_nonperiodic(
 
     for fiber in fiber_system:
         for ball in fiber.balls:
-            r = ball.radius
+            r = ball.radius/scale
             if r < DBL_EPSILON:
                 continue
             r_square = r * r
-            c_x = ball.coordinate[0]
-            c_y = ball.coordinate[1]
-            c_z = ball.coordinate[2]
+            c_x = ball.coordinate[0]/scale
+            c_y = ball.coordinate[1]/scale
+            c_z = ball.coordinate[2]/scale
             i_min = int(c_x - r) - 1
             i_max = int(c_x + r) + 1
             j_min = int(c_y - r) - 1
