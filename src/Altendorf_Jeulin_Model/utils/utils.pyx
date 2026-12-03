@@ -511,3 +511,18 @@ cdef inline double clip(double val) noexcept nogil:
     if val < -1:
         val = -1
     return val
+
+cdef inline double unit_vector(double[:, ::1] pos, int a, int b, double* u) noexcept nogil:
+    """
+    Unit vector from ball a to ball b, written to u[0..2]; returns the distance.
+    Coincident balls give u = 0 and distance 0.
+    """
+    cdef int k
+    cdef double dist = 0
+    for k in range(3):
+        u[k] = pos[b, k] - pos[a, k]
+        dist += u[k] * u[k]
+    dist = sqrt(dist)
+    for k in range(3):
+        u[k] = u[k] / dist if dist > 0 else 0.0
+    return dist

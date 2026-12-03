@@ -22,3 +22,5 @@ cpdef cnp.ndarray discretize_spheres_nonperiodic(
         float scale
 )
 cdef double clip(double val) noexcept nogil
+cdef double unit_vector(double[:, ::1] pos, int a, int b, double* u) noexcept nogil
+
