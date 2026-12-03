@@ -17,7 +17,7 @@ from Altendorf_Jeulin_Model.utils.utils import (
 
 import Altendorf_Jeulin_Model.utils.SpatialHashing as sh
 from Altendorf_Jeulin_Model.Fiber import Fiber
-from Altendorf_Jeulin_Model.utils.Statistics import mean_angle_error, volume_fraction, calculate_kl
+from Altendorf_Jeulin_Model.utils.Statistics import mean_angle_error, volume_fraction, calculate_kl, mean_length
 
 
 def print_fiber_positions(
@@ -239,7 +239,7 @@ def print_stats_row(
         MaxOverlap, ContactDistances, change
     """
     mae = mean_angle_error(fs)
-    mean_length = np.mean([fiber.get_length() for fiber in fs])
+    length = mean_length(fs)
     vf = volume_fraction(fs, image_size, is_periodic=is_periodic)
     kl = calculate_kl(fs, dir_matrix)
     print(
@@ -253,7 +253,7 @@ def print_stats_row(
         len(fs),
         vf,
         mae,
-        mean_length,
+        length,
         kl,
         overlap,
         contact_distance,

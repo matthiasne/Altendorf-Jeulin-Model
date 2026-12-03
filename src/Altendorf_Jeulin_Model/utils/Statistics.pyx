@@ -46,7 +46,8 @@ def mean_length(fs: list[Fiber]):
     """
     if len(fs) == 0:
         return 0
-    m_length = np.mean([fiber.get_length() for fiber in fs])
+    m_length = np.mean([fiber.get_length() + fiber.balls[0].radius + fiber.balls[-1].radius
+                        for fiber in fs])
     return m_length
 
 

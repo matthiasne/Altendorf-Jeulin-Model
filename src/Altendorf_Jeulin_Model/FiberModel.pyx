@@ -85,7 +85,7 @@ def initialize_fiber_system(
         # 1. Simulate the length of the ith Fiber and its radius
         l_fiber = set_value(L, rng)
         r_fiber = set_value(R, rng)
-        l_fiber_discrete = max(0, int(2 * ((l_fiber-2*r_fiber )/ r_fiber)))
+        l_fiber_discrete = max(1, int(round(2 * ((l_fiber-2*r_fiber )/ r_fiber))+1))
         # 2. Simulate the mean orientation
         mu0_x, mu0_y, mu0_z = direction_distribution(rng)
 
