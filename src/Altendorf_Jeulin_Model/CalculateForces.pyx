@@ -11,7 +11,7 @@ from Altendorf_Jeulin_Model.Fiber cimport Ball
 from Altendorf_Jeulin_Model.Fiber import Fiber
 from Altendorf_Jeulin_Model.utils.utils cimport cdirection, cdistance3, clip
 
-MIN_REPULSION_DISTANCE = 5
+MIN_REPULSION_DISTANCE = 6
 cdef double PI = 3.141592653589793
 
 

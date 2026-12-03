@@ -58,9 +58,9 @@ cdef class SpatialHashing:
         posx = posx%self.image_size[0]
         posy = posy%self.image_size[1]
         posz = posz%self.image_size[2]
-        ix = min(<int>floor(posx/self.cell_width[0]), self.division[0] - 1)
-        iy = min(<int>floor(posy/self.cell_width[1]), self.division[1] - 1)
-        iz = min(<int>floor(posz/self.cell_width[2]), self.division[2] - 1)
+        ix = max(0, min(floor(posx / self.cell_width[0]), self.division[0] - 1))
+        iy = max(0, min(floor(posy / self.cell_width[1]), self.division[1] - 1))
+        iz = max(0, min(floor(posz / self.cell_width[2]), self.division[2] - 1))
         return (ix, iy, iz)
 
 
@@ -132,9 +132,9 @@ cdef class SpatialHashing:
             y = y % self.image_size[1]
             z = z % self.image_size[2]
 
-        ix = min(floor(x / self.cell_width[0]), self.division[0] - 1)
-        iy = min(floor(y / self.cell_width[1]), self.division[1] - 1)
-        iz = min(floor(z / self.cell_width[2]), self.division[2] - 1)
+        ix = max(0, min(floor(x / self.cell_width[0]), self.division[0] - 1))
+        iy = max(0, min(floor(y / self.cell_width[1]), self.division[1] - 1))
+        iz = max(0, min(floor(z / self.cell_width[2]), self.division[2] - 1))
         idx = (
             ix
             + iy * self.division[0]

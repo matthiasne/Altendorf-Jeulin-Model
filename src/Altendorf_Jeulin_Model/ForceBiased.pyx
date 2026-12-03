@@ -422,8 +422,8 @@ def run_force_biased_AJppfast(
     rows = []
 
     max_radius = max(fiber.get_max_radius() for fiber in fs)
-
-    grid = sh.SpatialHashing(image_size, 5 * max_radius)
+    cell_size = 3.5*hardcore_ratio*max_radius
+    grid = sh.SpatialHashing(image_size, cell_size)
     grid.add_fiber_system(fs, is_periodic=is_periodic)
     total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum =\
         calculate_forces(
@@ -442,7 +442,7 @@ def run_force_biased_AJppfast(
         if overlap < eps:
             break
         apply_forces(fs)
-        grid = sh.SpatialHashing(image_size, 5 * max_radius)
+        grid = sh.SpatialHashing(image_size, cell_size)
         grid.add_fiber_system(fs, is_periodic)
         prev_optim_sum = optim_sum
         total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum\
