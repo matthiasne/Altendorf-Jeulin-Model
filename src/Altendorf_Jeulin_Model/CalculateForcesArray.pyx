@@ -288,6 +288,7 @@ def calculate_forces_arrays(
     double x_s = 0.25, double x_e = 0.5,
     int min_repulsion_distance = MIN_REPULSION_DISTANCE,
     contact_pairs = None, double contact_distance = 0.0,
+    bint recovery = True,
 ):
     """
     Computes all forces of one packing step on the arrays.
@@ -300,12 +301,16 @@ def calculate_forces_arrays(
         rebuilt here from the current positions
     :return: tuple
         same statistics as CalculateForces.calculate_forces
+    :param recovery: bool
+        whether to add the spring and angle forces (default True);
+        False gives repulsion (and contact) only, e.g. for an end step
     """
     cdef double shortlist_distance_sum = 0.0
     reset_state(arrays)
     grid.build(arrays.pos)
     add_repulsion_forces(arrays, grid, hardcore_ratio, repulsion_factor, tau, min_repulsion_distance)
-    add_chain_forces(arrays, rho, x_s, x_e, alpha_s, alpha_e)
+    if recovery:
+        add_chain_forces(arrays, rho, x_s, x_e, alpha_s, alpha_e)
     if contact_pairs is not None and len(contact_pairs) > 0:
         shortlist_distance_sum = add_contact_forces(arrays, grid, contact_pairs, contact_distance, rho)
     return summarize(arrays, shortlist_distance_sum)

@@ -20,6 +20,7 @@ def run_force_biased(
     fs: list[Fiber],
     image_size,
     tau: float,
+    rho: float,
     use_end_step_radius: bool = False,
     use_end_step_repulsion: bool = False,
     output_path: str = "examples/outputs/",
@@ -34,7 +35,6 @@ def run_force_biased(
     max_steps: int = 1000,
     tol: float = 1e-3,
     dir_matrix = np.diag([1,1,1]),
-    rho: float = 0.25,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
     x_s: float = 0.05, x_e: float = 0.1,
 ):
@@ -111,24 +111,26 @@ def run_force_biased(
                             is_periodic, hardcore_ratio, output_step_size, max_steps, dir_matrix=dir_matrix,
                             tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
     elif method == "AJ++":
-        run_force_biased_AJpp(fs, image_size, output_path, verbose, is_periodic, hardcore_ratio = hardcore_ratio,
-                              output_step_size=output_step_size, max_steps=max_steps, tol=tol, dir_matrix=dir_matrix,
-                              tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
+        run_force_biased_AJpp(fs, image_size, use_end_step_repulsion, output_path, verbose, is_periodic,
+                              hardcore_ratio = hardcore_ratio, output_step_size=output_step_size, max_steps=max_steps,
+                              dir_matrix=dir_matrix, tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e,
+                              x_s=x_s, x_e=x_e)
     elif method == "Contact++":
         run_force_biased_contactpp(fs, image_size, output_path, verbose, is_periodic, shortlist,
                                    hardcore_ratio = hardcore_ratio, contact_distance=contact_distance,
                                    output_step_size=output_step_size, max_steps=max_steps, dir_matrix=dir_matrix,
                                    tol=tol, tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
     else:
-        run_force_biased_AJpp(fs, image_size, output_path, verbose, is_periodic, hardcore_ratio = hardcore_ratio,
-                              output_step_size=output_step_size, max_steps=max_steps, tol=tol, dir_matrix=dir_matrix,
-                              tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
+        run_force_biased_AJpp(fs, image_size, use_end_step_repulsion, output_path, verbose, is_periodic,
+                              hardcore_ratio = hardcore_ratio, output_step_size=output_step_size, max_steps=max_steps,
+                              dir_matrix=dir_matrix, tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e,
+                              x_s=x_s, x_e=x_e)
 
 def run_force_biased_AJ(
     fs: list[Fiber],
     image_size,
     use_end_step_radius: bool = False,
-    use_end_step_repulsion: bool = False,
+    use_end_step_repulsion: bool = True,
     output_path: str = "examples/outputs/",
     verbose: bool = True,
     is_periodic: bool = True,
@@ -136,8 +138,8 @@ def run_force_biased_AJ(
     output_step_size: int = 100,
     max_steps: int = 1000,
     dir_matrix = np.diag([1,1,1]),
-    tau: float = 0.25,
-    rho: float = 0.25,
+    tau: float = 1,
+    rho: float = 0.2,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
     x_s: float = 0.25, x_e: float = 0.5,
     repulsion_factor: float = 1.0,
@@ -221,7 +223,15 @@ def run_force_biased_AJ(
                                         shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
                                         image_size, dir_matrix, is_periodic))
             write_gad(fs, output_path + "model.gad", image_size, is_periodic=is_periodic)
-
+    if use_end_step_repulsion:
+        end_steps, stats = end_step_repulsion_arrays(arrays, grid, force_params, tol=1e-9 * min_radius)
+        overlap = stats[2]
+        if verbose:
+            print(f"end step repulsion: {end_steps} steps, overlap {overlap:.3g}")
+    if use_end_step_radius:
+        shrink = end_step_radius_arrays(arrays, hardcore_ratio)
+        if verbose:
+            print(f"end step radius: largest reduction {shrink.max():.3g}")
     arrays.write_back(fs)
     if verbose:
         rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
@@ -235,6 +245,7 @@ def run_force_biased_AJ(
 def run_force_biased_AJpp(
     fs: list[Fiber],
     image_size,
+    use_end_step_repulsion: bool = True,
     output_path: str = "examples/outputs/",
     verbose: bool = True,
     is_periodic: bool = True,
@@ -288,7 +299,11 @@ def run_force_biased_AJpp(
                                         shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
                                         image_size, dir_matrix, is_periodic))
             write_gad(fs, output_path + "model.gad", image_size, is_periodic=is_periodic)
-
+    if use_end_step_repulsion:
+        end_steps, stats = end_step_repulsion_arrays(arrays, grid, force_params, tol=1e-9 * min_radius)
+        overlap = stats[2]
+        if verbose:
+            print(f"end step repulsion: {end_steps} steps, overlap {overlap:.3g}")
     arrays.write_back(fs)
     if verbose:
         rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
@@ -429,50 +444,48 @@ def run_force_biased_contactpp(
     return i
 
 
-def end_step_radius(fs: list[Fiber], overlap: float, max_overlap: float):
+def end_step_repulsion_arrays(arrays, grid, force_params, tol, max_steps=1000):
     """
-    The end step where radii are reduced
+    End step: repulsion only (spring and angle forces off) until the largest
+    overlap is below tol, or for at most max_steps steps.
 
-    :param fs: list[list[Ball]]
-        the fiber system to be packed
-    :param overlap: float
-        The currently maximal overlap in the fiber system
-    :param max_overlap: float
-        The maximal overlap that is permitted for the fiber system
+    :param arrays: FiberArrays
+    :param grid: LinkedCells
+    :param force_params: dict
+        parameters of calculate_forces_arrays (hardcore_ratio, repulsion_factor, tau, ...)
+    :param tol: float
+        overlap at which to stop, e.g. 1e-9 * min_radius
+    :param max_steps: int (default: 1000)
+    :return: (int, tuple)
+        number of steps and the statistics of calculate_forces_arrays
     """
-    if overlap > max_overlap:  # why not only do this for radii that are too large?
-        for fiber in fs:
-            for ball in fiber.balls:
-                new_radius = ball.radius - ball.overlap
-                if new_radius <= 0:
-                    raise ValueError("Radius cannot be reduced sufficiently.")
-                ball.radius = new_radius
-                ball.overlap = 0
+    stats = calculate_forces_arrays(arrays, grid, recovery=False, **force_params)
+    steps = 0
+    while stats[2] >= tol and steps < max_steps:
+        apply_forces_arrays(arrays)
+        stats = calculate_forces_arrays(arrays, grid, recovery=False, **force_params)
+        steps += 1
+    return steps, stats
 
 
-def end_step_repulsion(
-    fs: list[Fiber], max_radius: float, overlap: float, image_size: tuple[int, int, int]
-):
+def end_step_radius_arrays(arrays, hardcore_ratio):
     """
-    The end step where only the repulsion force is applied
+    End step of Altendorf & Jeulin: reduces the radius of every fiber by half
+    its largest overlap, which removes all remaining overlaps.
 
-    :param fs: list[list[Ball]]
-        the fiber system to be packed
-    :param max_radius: float
-        The maximal radius in the fiber system
-    :param overlap: float
-        The currently maximal overlap in the fiber system
-    :param image_size: tuple[int, int, int]
+    Uses arrays.overlap of the last force computation, so call it directly
+    after calculate_forces_arrays at the current positions.
+    For a pair with overlap d = h (r_i + r_j) - dist, shrinking both radii by
+    at least d / (2h) gives h (r_i + r_j) - d - dist = 0.
+
+    :param arrays: FiberArrays
+        radius is modified in place
+    :param hardcore_ratio: float
+    :return: np.ndarray
+        radius reduction of each fiber
     """
-    for fiber in fs:
-        for ball in fiber.balls:
-            ball.force = np.array([0, 0, 0])
-            ball.overlap = 0
-    grid = sh.SpatialHashing(image_size, 5 * max_radius)
-    grid.add_fiber_system(fs)
-    while overlap > 0:
-        force_strength, overlap = calculate_forces_endstep(grid, fiber_system=fs)
-        apply_forces(fs)
-        grid = sh.SpatialHashing(image_size, 5 * max_radius)
-        grid.add_fiber_system(fs)
-
+    start = np.asarray(arrays.fiber_start)
+    overlap = np.maximum(np.asarray(arrays.overlap), 0)
+    shrink = np.maximum.reduceat(overlap, start[:-1]) / (2 * hardcore_ratio)
+    np.asarray(arrays.radius)[:] -= np.repeat(shrink, np.diff(start))
+    return shrink

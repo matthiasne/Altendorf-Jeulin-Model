@@ -99,6 +99,7 @@ cdef class FiberArrays:
                 ball.coordinate[0] = self.pos[i, 0]
                 ball.coordinate[1] = self.pos[i, 1]
                 ball.coordinate[2] = self.pos[i, 2]
+                ball.radius = self.radius[i]
                 ball.force[0] = self.force[i, 0]
                 ball.force[1] = self.force[i, 1]
                 ball.force[2] = self.force[i, 2]
