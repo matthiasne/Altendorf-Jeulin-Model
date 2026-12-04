@@ -10,8 +10,6 @@ from Altendorf_Jeulin_Model.CalculateForces import (
 import Altendorf_Jeulin_Model.Fiber as Fiber
 import Altendorf_Jeulin_Model.utils.SpatialHashing as sh
 
-from Altendorf_Jeulin_Model.ContactModel import test_in_contact
-from Altendorf_Jeulin_Model.utils.Statistics import  calculate_kl
 from Altendorf_Jeulin_Model.utils.io_utils import print_stats, print_stats_row, write_gad
 from Altendorf_Jeulin_Model.FiberArrays import FiberArrays
 from Altendorf_Jeulin_Model.utils.SpatialHashingLinked import LinkedCells
@@ -22,7 +20,6 @@ def run_force_biased(
     fs: list[Fiber],
     image_size,
     tau: float,
-    repulsion_factor,
     use_end_step_radius: bool = False,
     use_end_step_repulsion: bool = False,
     output_path: str = "examples/outputs/",
@@ -117,10 +114,6 @@ def run_force_biased(
         run_force_biased_AJpp(fs, image_size, output_path, verbose, is_periodic, hardcore_ratio = hardcore_ratio,
                               output_step_size=output_step_size, max_steps=max_steps, tol=tol, dir_matrix=dir_matrix,
                               tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
-    elif method == "AJ++fast":
-        run_force_biased_AJppfast_arrays(fs, image_size, output_path, verbose, is_periodic, hardcore_ratio = hardcore_ratio,
-                              output_step_size=output_step_size, max_steps=max_steps, dir_matrix=dir_matrix,
-                                  tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e, repulsion_factor=repulsion_factor)
     elif method == "Contact++":
         run_force_biased_contactpp(fs, image_size, output_path, verbose, is_periodic, shortlist,
                                    hardcore_ratio = hardcore_ratio, contact_distance=contact_distance,
@@ -239,231 +232,7 @@ def run_force_biased_AJ(
     return i
 
 
-
 def run_force_biased_AJpp(
-    fs: list[Fiber],
-    image_size,
-    output_path: str = "examples/outputs/",
-    verbose: bool = True,
-    is_periodic: bool = True,
-    hardcore_ratio: float = 1.0,
-    output_step_size: int = 100,
-    max_steps: int = 1000,
-    tol: float = 1e-3,
-    dir_matrix = np.diag([1,1,1]),
-    tau: float = 1,
-    rho: float = 0.25,
-    alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.25, x_e: float = 0.5
-):
-    """
-    Run the force-biased packing by Altendorf & Jeulin in the refined version
-
-    :param fs: list[Fiber]
-        Fiber system to be packed.
-    :param image_size: array-like of int, shape (3,)
-        Size of the image domain in each spatial dimension (micrometers).
-    :param output_path: str (default: ``"examples/outputs/"``)
-        Directory path for intermediate ``.gad`` snapshots of the current
-        fiber system and the final ``results.csv`` statistics file.
-    :param verbose: bool (default: True)
-        If ``True``, prints per-step statistics and writes intermediate
-        ``.gad`` snapshots of the current fiber system
-    :param is_periodic: bool (default: True)
-        Whether to apply periodic boundary conditions.
-    :param hardcore_ratio: float (default: 1.0)
-        Fraction of each ball's radius that may not be penetrated.
-    :param boundary_size: int (default: 0)
-        Width of the boundary layer (voxels) added around the domain when
-        *is_periodic* is ``False``.
-    :param output_step_size: int (default: 100)
-        Number of iteration steps between statistics snapshots and saving the current fiber system.
-    :param max_steps: int (default: 1000)
-        Maximum number of packing iterations.
-    :param tol: float (default: 1e-3)
-        Relative-change tolerance for the AJ++ and Contact++ stop criteria.
-    :param dir_matrix: array-like, shape (3, 3), default ``np.diag([1, 1, 1])``
-        Direction matrix used for orientation statistics in the verbose output.
-    :param tau: float (default: 0.25)
-        Step size of the repulsion force
-    :param rho: float (default: 0.25)
-        Step size of the recovery forces
-    :param alpha_s: float (default: pi/180)
-        Start angle for the angle-force cut-off smoothing window (radians).
-    :param alpha_e: float (default: 2pi/180)
-        End angle for the angle-force cut-off smoothing window (radians).
-    :param x_s: float (default: 0.25)
-        Start distance ratio for the spring-force cut-off smoothing window.
-    :param x_e: float (default: 0.5)
-        End distance ratio for the spring-force cut-off smoothing window.
-    """
-    rows = []
-
-    max_radius = max(fiber.get_max_radius() for fiber in fs)
-
-    grid = sh.SpatialHashing(image_size, 5 * max_radius)
-    grid.add_fiber_system(fs, is_periodic=is_periodic)
-    total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum =\
-        calculate_forces(
-        grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio,
-            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-    )
-    if optim_sum < 1:
-        optim_sum = 1
-    prev_optim_sum = optim_sum*optim_sum
-    if verbose:
-        rows.append(print_stats_row(fs, 0, overlap, neighbor_dist,
-                                    shortlist_distance_sum, optim_sum, 0, image_size, dir_matrix, is_periodic))
-    eps = np.finfo(float).eps
-
-    for i in range(1, max_steps):
-        if abs(optim_sum - prev_optim_sum)/optim_sum < tol and overlap < eps:
-            break
-        apply_forces(fs)
-        grid = sh.SpatialHashing(image_size, 5 * max_radius)
-        grid.add_fiber_system(fs, is_periodic)
-        prev_optim_sum = optim_sum
-        total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum\
-            = calculate_forces(
-            grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio,
-            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-        )
-        if verbose and i % output_step_size == 0:
-            rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
-                                        shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
-                                        image_size, dir_matrix, is_periodic))
-            write_gad(
-                fs,
-                output_path + "model.gad",
-                image_size,
-                is_periodic=is_periodic,
-                )
-
-    if verbose:
-        rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
-                                    shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
-                                    image_size, dir_matrix, is_periodic))
-        write_gad(
-            fs,
-            output_path + "model.gad",
-            image_size,
-            is_periodic=is_periodic,
-            )
-        print_stats(output_path + "results.csv", rows)
-
-
-def run_force_biased_AJppfast(
-    fs: list[Fiber],
-    image_size,
-    output_path: str = "examples/outputs/",
-    verbose: bool = True,
-    is_periodic: bool = True,
-    hardcore_ratio: float = 1.0,
-    output_step_size: int = 100,
-    max_steps: int = 1000,
-    dir_matrix = np.diag([1,1,1]),
-    tau: float = 0.25,
-    rho: float = 0.25,
-    alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.25, x_e: float = 0.5
-):
-    """
-    Run AJ++ (the refined version of the Altendorf-Jeulin packing), stopping as soon as
-    all overlaps are resolved (overlap < machine epsilon).
-
-    Unlike ``run_force_biased_AJpp``, this variant ignores the relative change
-    of the optimisation sum and stops purely when the system is overlap-free.
-
-    :param fs: list[Fiber]
-        Fiber system to be packed.
-    :param image_size: array-like of int, shape (3,)
-        Size of the image domain in each spatial dimension (micrometers).
-    :param output_path: str (default: ``"examples/outputs/"``)
-        Directory path for intermediate ``.gad`` snapshots of the current
-        fiber system and the final ``results.csv`` statistics file.
-    :param verbose: bool (default: True)
-        If ``True``, prints per-step statistics and writes intermediate
-        ``.gad`` snapshots of the current fiber system
-    :param is_periodic: bool (default: True)
-        Whether to apply periodic boundary conditions.
-    :param hardcore_ratio: float (default: 1.0)
-        Fraction of each ball's radius that may not be penetrated.
-    :param boundary_size: int (default: 0)
-        Width of the boundary layer (voxels) added around the domain when
-        *is_periodic* is ``False``.
-    :param output_step_size: int (default: 100)
-        Number of iteration steps between statistics snapshots and saving the current fiber system.
-    :param max_steps: int (default: 1000)
-        Maximum number of packing iterations.
-    :param dir_matrix: array-like, shape (3, 3), default ``np.diag([1, 1, 1])``
-        Direction matrix used for orientation statistics in the verbose output.
-    :param tau: float (default: 0.25)
-        Step size of the repulsion force
-    :param rho: float (default: 0.25)
-        Step size of the recovery forces
-    :param alpha_s: float (default: pi/180)
-        Start angle for the angle-force cut-off smoothing window (radians).
-    :param alpha_e: float (default: 2pi/180)
-        End angle for the angle-force cut-off smoothing window (radians).
-    :param x_s: float (default: 0.25)
-        Start distance ratio for the spring-force cut-off smoothing window.
-    :param x_e: float (default: 0.5)
-        End distance ratio for the spring-force cut-off smoothing window.
-    """
-    rows = []
-
-    max_radius = max(fiber.get_max_radius() for fiber in fs)
-    cell_size = 3.5*hardcore_ratio*max_radius
-    grid = sh.SpatialHashing(image_size, cell_size)
-    grid.add_fiber_system(fs, is_periodic=is_periodic)
-    total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum =\
-        calculate_forces(
-        grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio,
-            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-    )
-    if optim_sum < 1:
-        optim_sum = 1
-    prev_optim_sum = optim_sum*optim_sum
-    if verbose:
-        rows.append(print_stats_row(fs, 0, overlap, neighbor_dist,
-                                    shortlist_distance_sum, optim_sum, 0, image_size, dir_matrix, is_periodic))
-    eps = np.finfo(float).eps
-
-    for i in range(1, max_steps):
-        if overlap < eps:
-            break
-        apply_forces(fs)
-        grid = sh.SpatialHashing(image_size, cell_size)
-        grid.add_fiber_system(fs, is_periodic)
-        prev_optim_sum = optim_sum
-        total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum\
-            = calculate_forces(
-            grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio,
-            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-        )
-        if verbose and i % output_step_size == 0:
-            rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
-                                        shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
-                                        image_size, dir_matrix, is_periodic))
-            write_gad(
-                fs,
-                output_path + "model.gad",
-                image_size,
-                is_periodic=is_periodic,
-                )
-
-    if verbose:
-        rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
-                                    shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
-                                    image_size, dir_matrix, is_periodic))
-        write_gad(
-            fs,
-            output_path + "model.gad",
-            image_size,
-            is_periodic=is_periodic,
-            )
-        print_stats(output_path + "results.csv", rows)
-def run_force_biased_AJppfast_arrays(
     fs: list[Fiber],
     image_size,
     output_path: str = "examples/outputs/",

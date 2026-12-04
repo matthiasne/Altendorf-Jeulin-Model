@@ -3,8 +3,6 @@ from setuptools import setup, Extension
 from Cython.Build import cythonize
 
 extensions = [
-    Extension("Altendorf_Jeulin_Model.CalculateForces",
-              ["Altendorf_Jeulin_Model/CalculateForces.pyx"]),
     Extension("Altendorf_Jeulin_Model.Fiber",
               ["Altendorf_Jeulin_Model/Fiber.pyx"]),
     Extension("Altendorf_Jeulin_Model.FiberModel",

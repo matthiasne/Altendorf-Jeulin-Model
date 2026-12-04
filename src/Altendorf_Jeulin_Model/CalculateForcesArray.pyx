@@ -340,9 +340,7 @@ cdef inline double contact_force(
     gap = dist - radius[i] - radius[j]
     if gap <= 0:
         return 0
-    # TODO smoothing compares the ratio gap/dist with lengths (contact_distance);
-    # kept as in CalculateForces until the reference is updated
-    strength = gap / 2.0 * smoothing_factor(gap / dist, contact_distance / 2.0, contact_distance)
+    strength = gap / 2.0 * smoothing_factor(gap, contact_distance / 2.0, contact_distance)
     if dist > 0:
         strength /= dist
     optim_summand = strength * strength
