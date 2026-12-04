@@ -47,10 +47,10 @@ def run_force_biased(
         as in Altendorf & Jeulin).
     :param rho: float
         Weight of the recovery (spring and angle) forces relative to the repulsion.
-    :param use_end_step_radius: bool (default: False)
+    :param use_end_step_radius: bool (default: True)
         Only ``"AJ"``: after the packing, reduce the radius of every fiber by half
         its largest overlap, which removes all remaining overlaps.
-    :param use_end_step_repulsion: bool (default: False)
+    :param use_end_step_repulsion: bool (default: True)
         ``"AJ"`` and ``"AJ++"``: after the packing, apply repulsion only (no spring
         and angle forces) until the largest overlap is below 1e-9 times the smallest radius.
     :param output_path: str (default: ``"examples/outputs/"``)
@@ -103,24 +103,47 @@ def run_force_biased(
     if not is_periodic:
         image_size = image_size + 2 * boundary_size_vec
     if method == "AJ":
-        run_force_biased_AJ(fs, image_size, use_end_step_radius, use_end_step_repulsion, output_path, verbose,
-                            is_periodic, hardcore_ratio, output_step_size, max_steps, dir_matrix=dir_matrix,
-                            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
-    elif method == "AJ++":
-        run_force_biased_AJpp(fs, image_size, use_end_step_repulsion, output_path, verbose, is_periodic,
-                              hardcore_ratio = hardcore_ratio, output_step_size=output_step_size, max_steps=max_steps,
-                              dir_matrix=dir_matrix, tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e,
-                              x_s=x_s, x_e=x_e)
+        run_force_biased_AJ(
+            fs, image_size,
+            use_end_step_radius=use_end_step_radius,
+            use_end_step_repulsion=use_end_step_repulsion,
+            output_path=output_path,
+            verbose=verbose,
+            is_periodic=is_periodic,
+            hardcore_ratio=hardcore_ratio,
+            output_step_size=output_step_size,
+            max_steps=max_steps,
+            dir_matrix=dir_matrix,
+            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e,
+        )
     elif method == "Contact++":
-        run_force_biased_contactpp(fs, image_size, output_path, verbose, is_periodic, shortlist,
-                                   hardcore_ratio = hardcore_ratio, contact_distance=contact_distance,
-                                   output_step_size=output_step_size, max_steps=max_steps, dir_matrix=dir_matrix,
-                                   tol=tol, tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
-    else:
-        run_force_biased_AJpp(fs, image_size, use_end_step_repulsion, output_path, verbose, is_periodic,
-                              hardcore_ratio = hardcore_ratio, output_step_size=output_step_size, max_steps=max_steps,
-                              dir_matrix=dir_matrix, tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e,
-                              x_s=x_s, x_e=x_e)
+        run_force_biased_contactpp(
+            fs, image_size,
+            output_path=output_path,
+            verbose=verbose,
+            is_periodic=is_periodic,
+            shortlist=shortlist,
+            hardcore_ratio=hardcore_ratio,
+            contact_distance=contact_distance,
+            output_step_size=output_step_size,
+            max_steps=max_steps,
+            tol=tol,
+            dir_matrix=dir_matrix,
+            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e,
+        )
+    else:   # "AJ++" and any other string
+        run_force_biased_AJpp(
+            fs, image_size,
+            use_end_step_repulsion=use_end_step_repulsion,
+            output_path=output_path,
+            verbose=verbose,
+            is_periodic=is_periodic,
+            hardcore_ratio=hardcore_ratio,
+            output_step_size=output_step_size,
+            max_steps=max_steps,
+            dir_matrix=dir_matrix,
+            tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e,
+        )
 
 def run_force_biased_AJ(
     fs: list[Fiber],
@@ -147,10 +170,10 @@ def run_force_biased_AJ(
     by the end steps.
 
     ...
-    :param use_end_step_radius: bool (default: False)
+    :param use_end_step_radius: bool (default: True)
         After the packing, reduce the radius of every fiber by half its largest
         overlap (the end step of Altendorf & Jeulin).
-    :param use_end_step_repulsion: bool (default: True)
+    :param use_end_step_repulsion: bool (default: Fase)
         After the packing, apply repulsion only until the largest overlap is below
         1e-9 times the smallest radius. Runs before the radius end step.
     :param hardcore_ratio: float (default: 1.0)
@@ -163,13 +186,13 @@ def run_force_biased_AJ(
         Step size of the repulsion force (1 = half the overlap, as in Altendorf & Jeulin).
     :param rho: float (default: 0.2)
         Weight of the recovery (spring and angle) forces relative to the repulsion.
-    :param alpha_s: float (default: pi/180)
+    :param alpha_s: float (default: 0.1pi/180)
         Start angle for the angle-force cut-off smoothing window (radians).
-    :param alpha_e: float (default: 2pi/180)
+    :param alpha_e: float (default: 0.2pi/180)
         End angle for the angle-force cut-off smoothing window (radians).
-    :param x_s: float (default: 0.25)
+    :param x_s: float (default: 0.05)
         Start distance ratio for the spring-force cut-off smoothing window.
-    :param x_e: float (default: 0.5)
+    :param x_e: float (default: 0.1)
         End distance ratio for the spring-force cut-off smoothing window.
     :param repulsion_factor: float (default: 1.0)
         Balls repel each other below ``repulsion_factor * hardcore_ratio * (r_i + r_j)``.
@@ -210,15 +233,15 @@ def run_force_biased_AJ(
                                         shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
                                         image_size, dir_matrix, is_periodic))
             write_gad(fs, output_path + "model.gad", image_size, is_periodic=is_periodic)
+    if use_end_step_radius:
+        shrink = end_step_radius_arrays(arrays, hardcore_ratio)
+        if verbose:
+            print(f"end step radius: largest reduction {shrink.max():.3g}")
     if use_end_step_repulsion:
         end_steps, stats = end_step_repulsion_arrays(arrays, grid, force_params, tol=1e-9 * min_radius)
         overlap = stats[2]
         if verbose:
             print(f"end step repulsion: {end_steps} steps, overlap {overlap:.3g}")
-    if use_end_step_radius:
-        shrink = end_step_radius_arrays(arrays, hardcore_ratio)
-        if verbose:
-            print(f"end step radius: largest reduction {shrink.max():.3g}")
     arrays.write_back(fs)
     if verbose:
         rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
@@ -284,9 +307,9 @@ def run_force_biased_AJpp(
         Start angle for the angle-force cut-off smoothing window (radians).
     :param alpha_e: float (default: 2pi/180)
         End angle for the angle-force cut-off smoothing window (radians).
-    :param x_s: float (default: 0.25)
+    :param x_s: float (default: 0.05)
         Start distance ratio for the spring-force cut-off smoothing window.
-    :param x_e: float (default: 0.5)
+    :param x_e: float (default: 0.1)
         End distance ratio for the spring-force cut-off smoothing window.
     :param repulsion_factor: float (default: 1.1)
         Balls repel each other below ``repulsion_factor * hardcore_ratio * (r_i + r_j)``;
@@ -359,8 +382,7 @@ def run_force_biased_contactpp(
     tau: float = 0.25,
     rho: float = 0.25,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.25, x_e: float = 0.5,
-    contact_after_reduction: bool = False,
+    x_s: float = 0.05, x_e: float = 0.1,
 ):
     """
     Contact++: force-biased packing with additional contact forces that pull the
@@ -411,9 +433,6 @@ def run_force_biased_contactpp(
         Start distance ratio for the spring-force cut-off smoothing window.
     :param x_e: float (default: 0.5)
         End distance ratio for the spring-force cut-off smoothing window.
-    :param contact_after_reduction: bool (default: False)
-        Whether the contact forces of the remaining shortlist edges stay active after
-        the tension reduction. False: no contact forces from *steps_tension_reduction* on.
     :return: int
         number of packing steps
     """
@@ -433,8 +452,8 @@ def run_force_biased_contactpp(
         if i < steps_tension_reduction:
             return calculate_forces_arrays(arrays, grid, repulsion_factor=1.05,
                                            contact_pairs=contact_pairs, **params)
-        return calculate_forces_arrays(arrays, grid, repulsion_factor=1.1,
-                                       contact_pairs=contact_pairs if contact_after_reduction else None,
+        return calculate_forces_arrays(arrays, grid, repulsion_factor=1.05,
+                                       contact_pairs=None,
                                        **params)
 
     (total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff,
