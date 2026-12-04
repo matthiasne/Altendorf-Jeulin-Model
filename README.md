@@ -48,7 +48,6 @@ The module provides four packing methods, selectable via the method parameter of
 
 - AJ – original Altendorf–Jeulin force-biased packing [1].
 - AJ++ – refined version that reformulates packing as an optimization problem with a stricter, window-size-independent stop criterion [5]. Recommended for most use cases.
-- AJ++fast – same as AJ++, but stops as soon as all overlaps are resolved.
 - Contact++ – extends AJ++ with a contact force that draws fibers towards a precomputed shortlist of contact candidates, increasing inter-fiber contact [4, 5].
 
 Intermediate fiber states are saved as .gad files to examples/outputs/ at regular intervals during packing (configurable via output_step_size), so a run can be resumed from the last checkpoint if it crashes.
@@ -70,6 +69,20 @@ Intermediate fiber states are saved as .gad files to examples/outputs/ at regula
 
 - .csv — per-step packing statistics (volume fraction, MAE, KL divergence, overlap, contact distance)
 
+## Implementation notes
+
+The packing works on flat arrays (one row per ball) instead of Ball objects.
+Neighbouring balls are found with a linked-cell list (cell lists with `head`/`next`
+arrays, each pair of neighbouring cells visited once) as described in
+
+- M. P. Allen and D. J. Tildesley, Computer Simulation of Liquids, 2nd ed.,
+  Oxford University Press, 2017, chapter 5 ("Some tricks of the trade").
+
+The balls of all fibers are stored consecutively; `fiber_start` marks where each
+fiber begins, as the row pointer of the compressed sparse row (CSR) format, see
+
+- Y. Saad, Iterative Methods for Sparse Linear Systems, 2nd ed., SIAM, 2003,
+  section 3.4.
 
 ## References
 [1] H. Altendorf, D. Jeulin, 2011. Random-walk-based stochastic modeling of three-dimensional fiber systems. Physical Review E. [doi: 10.1103/PhysRevE.83.041804](https://doi.org/10.1103/PhysRevE.83.041804)

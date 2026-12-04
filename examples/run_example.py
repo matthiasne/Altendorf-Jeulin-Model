@@ -53,8 +53,17 @@ def example_AJ_finite():
 
     # pack the fibers
     start_time = time.time()
-    run_force_biased(fs, image_size, verbose=True, hardcore_ratio = 1.0, output_step_size = 10,
-                     method="AJ++fast", tol=1e-3, max_steps=10000, dir_matrix = np.diag([1,1,1/0.1**2]))
+    run_force_biased(
+        fs,
+        image_size,
+        tau=0.25,
+        rho=0.25,
+        verbose=True,
+        hardcore_ratio=1.0,
+        output_step_size=10,
+        method="AJ++",
+        dir_matrix=np.diag([1, 1, 1 / 0.1**2]),
+    )
     end_time = time.time()
     elapsed_time = end_time - start_time
     print(f"AJ++ Packing - Elapsed time: {elapsed_time:.6f} seconds")
@@ -68,8 +77,19 @@ def example_AJ_finite():
     shortlist = find_contact_candidates(fs, image_size, is_periodic = True, interaction_distance=0.1*R)
     print("shortlist has ", len(shortlist), " elements")
     start_time = time.time()
-    run_force_biased(fs, image_size, verbose=True, shortlist=shortlist, hardcore_ratio=0.9, output_step_size = 10,
-                     contact_distance=0.1*R, method="Contact++", tol=1e-3)
+    run_force_biased(
+        fs,
+        image_size,
+        tau=0.25,
+        rho=0.25,
+        verbose=True,
+        shortlist=shortlist,
+        hardcore_ratio=0.9,
+        output_step_size=10,
+        contact_distance=0.1 * R,
+        method="Contact++",
+        tol=1e-3,
+    )
     end_time = time.time()
     elapsed_time = end_time - start_time
     print(f"Contact++ Packing - Elapsed time: {elapsed_time:.6f} seconds")
@@ -127,8 +147,18 @@ def example_AJ_endless():
     # pack the fibers
     boundary_size = 100
     start_time = time.time()
-    run_force_biased(fs, image_size, is_periodic=False, verbose=True, hardcore_ratio=1.0,
-                     boundary_size=boundary_size, output_step_size = 10, method="AJ++", tol=1e-3)
+    run_force_biased(
+        fs,
+        image_size,
+        tau=0.25,
+        rho=0.25,
+        is_periodic=False,
+        verbose=True,
+        hardcore_ratio=1.0,
+        boundary_size=boundary_size,
+        output_step_size=10,
+        method="AJ++",
+    )
     end_time = time.time()
     elapsed_time = end_time - start_time
     print(f"AJ++ Packing - Elapsed time: {elapsed_time:.6f} seconds")
@@ -148,9 +178,21 @@ def example_AJ_endless():
     elapsed_time = end_time - start_time
     print("shortlist has ", len(shortlist), " elements", " in ", elapsed_time, "s")
     start_time = time.time()
-    run_force_biased(fs, image_size, is_periodic=False, verbose=True, shortlist=shortlist, hardcore_ratio=0.9,
-                     contact_distance=0.1*R, boundary_size=boundary_size, output_step_size = 10, method="Contact++",
-                     tol=1e-3)
+    run_force_biased(
+        fs,
+        image_size,
+        tau=0.25,
+        rho=0.25,
+        is_periodic=False,
+        verbose=True,
+        shortlist=shortlist,
+        hardcore_ratio=0.9,
+        contact_distance=0.1 * R,
+        boundary_size=boundary_size,
+        output_step_size=10,
+        method="Contact++",
+        tol=1e-3,
+    )
     end_time = time.time()
     elapsed_time = end_time - start_time
     print(f"Contact++ Packing - Elapsed time: {elapsed_time:.6f} seconds")

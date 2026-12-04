@@ -1,15 +1,7 @@
 # cython: language_level=3, infer_type=True
 import numpy as np
-from typing import Callable
-from Altendorf_Jeulin_Model.CalculateForces import (
-    apply_forces,
-    calculate_forces,
-    calculate_forces_endstep
-)
 
 import Altendorf_Jeulin_Model.Fiber as Fiber
-import Altendorf_Jeulin_Model.utils.SpatialHashing as sh
-
 from Altendorf_Jeulin_Model.utils.io_utils import print_stats, print_stats_row, write_gad
 from Altendorf_Jeulin_Model.FiberArrays import FiberArrays
 from Altendorf_Jeulin_Model.utils.SpatialHashingLinked import LinkedCells
@@ -21,8 +13,10 @@ def run_force_biased(
     image_size,
     tau: float,
     rho: float,
-    use_end_step_radius: bool = False,
-    use_end_step_repulsion: bool = False,
+    alpha_s: float,
+    alpha_e: float,
+    use_end_step_radius: bool = True,
+    use_end_step_repulsion: bool = True,
     output_path: str = "examples/outputs/",
     verbose: bool = True,
     is_periodic: bool = True,
@@ -35,7 +29,6 @@ def run_force_biased(
     max_steps: int = 1000,
     tol: float = 1e-3,
     dir_matrix = np.diag([1,1,1]),
-    alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
     x_s: float = 0.05, x_e: float = 0.1,
 ):
     """
@@ -45,40 +38,45 @@ def run_force_biased(
     all remaining parameters.  For non-periodic systems, *boundary_size* voxels
     are added to each side of *image_size* before the algorithm runs.
 
-    :param fs: list[Fiber]
+        :param fs: list[Fiber]
         Fiber system to be packed.
     :param image_size: array-like of int, shape (3,)
         Size of the image domain in each spatial dimension (micrometers).
+    :param tau: float
+        Step size of the repulsion force (1 = each ball moves by half the overlap,
+        as in Altendorf & Jeulin).
+    :param rho: float
+        Weight of the recovery (spring and angle) forces relative to the repulsion.
     :param use_end_step_radius: bool (default: False)
-        If ``True`` and *method* is ``"AJ"``, reduces ball radii at the end
-        of the run to eliminate residual overlaps.
+        Only ``"AJ"``: after the packing, reduce the radius of every fiber by half
+        its largest overlap, which removes all remaining overlaps.
     :param use_end_step_repulsion: bool (default: False)
-        If ``True`` and *method* is ``"AJ"``, applies a pure repulsion step
-        at the end of the run to eliminate residual overlaps.
+        ``"AJ"`` and ``"AJ++"``: after the packing, apply repulsion only (no spring
+        and angle forces) until the largest overlap is below 1e-9 times the smallest radius.
     :param output_path: str (default: ``"examples/outputs/"``)
         Directory path for intermediate ``.gad`` snapshots of the current
         fiber system and the final ``results.csv`` statistics file.
     :param verbose: bool (default: True)
         If ``True``, prints per-step statistics and writes intermediate
-        ``.gad`` snapshots of the current fiber system
+        ``.gad`` snapshots of the current fiber system.
     :param is_periodic: bool (default: True)
         Whether to apply periodic boundary conditions.
     :param shortlist: list (default: [])
-        Pre-computed contact shortlist (ball-pair edges).  Only used by
-        the ``"Contact++"`` method.
+        Pre-computed contact shortlist (ball-pair edges, e.g. from
+        ``find_contact_candidates``). Only used by ``"Contact++"``.
     :param hardcore_ratio: float (default: 1.0)
-        Fraction of each ball's radius that may not be penetrated.
+        Ball centres must be at least ``hardcore_ratio * (r_i + r_j)`` apart.
     :param contact_distance: float (default: 1.0)
         Maximum surface-to-surface distance for two balls to be considered
-        in contact.  Only used by the ``"Contact++"`` method.
+        in contact. Only used by ``"Contact++"``.
     :param method: str (default: ``"AJ++"``)
-        Packing algorithm to use.  One of:
+        Packing algorithm to use. One of:
 
-        * ``"AJ"``        – original Altendorf–Jeulin algorithm.
-        * ``"AJ++"``      – refined AJ with relative-change stop criterion.
-        * ``"AJ++fast"``  – AJ++ stopping as soon as overlap reaches zero.
-        * ``"Contact++"`` – contact-extension variant with shortlist forces.
-        * any other str   – AJ++
+        * ``"AJ"``        – original Altendorf–Jeulin stop criteria (total force and
+          overlap below 0.1 times the smallest radius).
+        * ``"AJ++"``      – stops as soon as no ball overlaps any more.
+        * ``"Contact++"`` – packing with additional contact forces along the shortlist.
+        * any other str   – ``"AJ++"``
     :param boundary_size: int (default: 0)
         Width of the boundary layer (voxels) added around the domain when
         *is_periodic* is ``False``.
@@ -87,20 +85,18 @@ def run_force_biased(
     :param max_steps: int (default: 1000)
         Maximum number of packing iterations.
     :param tol: float (default: 1e-3)
-        Relative-change tolerance for the AJ++ and Contact++ stop criteria.
+        Relative-change tolerance of the ``"Contact++"`` stop criterion.
     :param dir_matrix: array-like, shape (3, 3), default ``np.diag([1, 1, 1])``
         Direction matrix used for orientation statistics in the verbose output.
-    :param tau: float (default: 0.25)
-        Step size of the repulsion force
-    :param rho: float (default: 0.25)
-        Step size of the recovery forces
     :param alpha_s: float (default: pi/180)
         Start angle for the angle-force cut-off smoothing window (radians).
+        Altendorf & Jeulin use 0.1 degrees, which over-constrains the curvature
+        of dense systems; larger values (up to 4-5 degrees) relax it.
     :param alpha_e: float (default: 2pi/180)
         End angle for the angle-force cut-off smoothing window (radians).
-    :param x_s: float (default: 0.25)
+    :param x_s: float (default: 0.05)
         Start distance ratio for the spring-force cut-off smoothing window.
-    :param x_e: float (default: 0.5)
+    :param x_e: float (default: 0.1)
         End distance ratio for the spring-force cut-off smoothing window.
     """
     boundary_size_vec = np.array([boundary_size, boundary_size, boundary_size])
@@ -129,8 +125,8 @@ def run_force_biased(
 def run_force_biased_AJ(
     fs: list[Fiber],
     image_size,
-    use_end_step_radius: bool = False,
-    use_end_step_repulsion: bool = True,
+    use_end_step_radius: bool = True,
+    use_end_step_repulsion: bool = False,
     output_path: str = "examples/outputs/",
     verbose: bool = True,
     is_periodic: bool = True,
@@ -140,46 +136,33 @@ def run_force_biased_AJ(
     dir_matrix = np.diag([1,1,1]),
     tau: float = 1,
     rho: float = 0.2,
-    alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.25, x_e: float = 0.5,
+    alpha_s: float = 0.1*np.pi/180, alpha_e: float = 0.2*np.pi/180,
+    x_s: float = 0.05, x_e: float = 0.1,
     repulsion_factor: float = 1.0,
 ):
     """
-    Run the force-biased packing by Altendorf & Jeulin, using the original end criteria
+    Force-biased packing with the stop criteria of Altendorf & Jeulin: stops once the
+    total force is below 0.002 * max(image_size) * (number of fibers) and the largest
+    overlap is below 0.1 times the smallest radius. Remaining overlaps can be removed
+    by the end steps.
 
-    :param fs: list[Fiber]
-        Fiber system to be packed.
-    :param image_size: array-like of int, shape (3,)
-        Size of the image domain in each spatial dimension (micrometers).
+    ...
     :param use_end_step_radius: bool (default: False)
-        If ``True`` and *method* is ``"AJ"``, reduces ball radii at the end
-        of the run to eliminate residual overlaps.
-    :param use_end_step_repulsion: bool (default: False)
-        If ``True`` and *method* is ``"AJ"``, applies a pure repulsion step
-        at the end of the run to eliminate residual overlaps.
-    :param output_path: str (default: ``"examples/outputs/"``)
-        Directory path for intermediate ``.gad`` snapshots of the current
-        fiber system and the final ``results.csv`` statistics file.
-    :param verbose: bool (default: True)
-        If ``True``, prints per-step statistics and writes intermediate
-        ``.gad`` snapshots of the current fiber system
-    :param is_periodic: bool (default: True)
-        Whether to apply periodic boundary conditions.
+        After the packing, reduce the radius of every fiber by half its largest
+        overlap (the end step of Altendorf & Jeulin).
+    :param use_end_step_repulsion: bool (default: True)
+        After the packing, apply repulsion only until the largest overlap is below
+        1e-9 times the smallest radius. Runs before the radius end step.
     :param hardcore_ratio: float (default: 1.0)
-        Fraction of each ball's radius that may not be penetrated.
-    :param boundary_size: int (default: 0)
-        Width of the boundary layer (voxels) added around the domain when
-        *is_periodic* is ``False``.
-    :param output_step_size: int (default: 100)
-        Number of iteration steps between statistics snapshots and saving the current fiber system.
+        Ball centres must be at least ``hardcore_ratio * (r_i + r_j)`` apart.
     :param max_steps: int (default: 1000)
         Maximum number of packing iterations.
     :param dir_matrix: array-like, shape (3, 3), default ``np.diag([1, 1, 1])``
         Direction matrix used for orientation statistics in the verbose output.
-    :param tau: float (default: 0.25)
-        Step size of the repulsion force
-    :param rho: float (default: 0.25)
-        Step size of the recovery forces
+    :param tau: float (default: 1)
+        Step size of the repulsion force (1 = half the overlap, as in Altendorf & Jeulin).
+    :param rho: float (default: 0.2)
+        Weight of the recovery (spring and angle) forces relative to the repulsion.
     :param alpha_s: float (default: pi/180)
         Start angle for the angle-force cut-off smoothing window (radians).
     :param alpha_e: float (default: 2pi/180)
@@ -188,6 +171,10 @@ def run_force_biased_AJ(
         Start distance ratio for the spring-force cut-off smoothing window.
     :param x_e: float (default: 0.5)
         End distance ratio for the spring-force cut-off smoothing window.
+    :param repulsion_factor: float (default: 1.0)
+        Balls repel each other below ``repulsion_factor * hardcore_ratio * (r_i + r_j)``.
+    :return: int
+        number of packing steps
     """
     rows = []
     arrays = FiberArrays(fs)
@@ -256,19 +243,61 @@ def run_force_biased_AJpp(
     tau: float = 0.25,
     rho: float = 0.25,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.25, x_e: float = 0.5,
+    x_s: float = 0.05, x_e: float = 0.1,
     repulsion_factor: float = 1.1,
 ):
     """
-    AJ++fast on flat arrays: the same algorithm as run_force_biased_AJppfast,
-    but the forces are computed by ArrayForces on FiberArrays + LinkedCells.
-    The Ball objects in fs are only updated for output and at the end.
+    AJ++: force-biased packing that stops as soon as no two balls overlap
+    (largest overlap below machine precision). The repulsion acts up to
+    ``repulsion_factor`` times the hard-core distance, which makes this reachable.
+    Forces are computed on flat arrays (FiberArrays, LinkedCells); the Ball objects
+    in fs are only updated for output and at the end.
 
-    Parameters as in run_force_biased_AJppfast.
+    :param fs: list[Fiber]
+        Fiber system to be packed.
+    :param image_size: array-like of int, shape (3,)
+        Size of the image domain in each spatial dimension (micrometers).
+    :param use_end_step_repulsion: bool (default: True)
+        After the packing, apply repulsion only until the largest overlap is below
+        1e-9 times the smallest radius.
+    :param output_path: str (default: ``"examples/outputs/"``)
+        Directory path for intermediate ``.gad`` snapshots of the current
+        fiber system and the final ``results.csv`` statistics file.
+    :param verbose: bool (default: True)
+        If ``True``, prints per-step statistics and writes intermediate
+        ``.gad`` snapshots of the current fiber system.
+    :param is_periodic: bool (default: True)
+        Whether to apply periodic boundary conditions.
+    :param hardcore_ratio: float (default: 1.0)
+        Ball centres must be at least ``hardcore_ratio * (r_i + r_j)`` apart.
+    :param output_step_size: int (default: 100)
+        Number of iteration steps between statistics snapshots and saving the current fiber system.
+    :param max_steps: int (default: 1000)
+        Maximum number of packing iterations.
+    :param dir_matrix: array-like, shape (3, 3), default ``np.diag([1, 1, 1])``
+        Direction matrix used for orientation statistics in the verbose output.
+    :param tau: float (default: 0.25)
+        Step size of the repulsion force.
+    :param rho: float (default: 0.25)
+        Weight of the recovery (spring and angle) forces relative to the repulsion.
+    :param alpha_s: float (default: pi/180)
+        Start angle for the angle-force cut-off smoothing window (radians).
+    :param alpha_e: float (default: 2pi/180)
+        End angle for the angle-force cut-off smoothing window (radians).
+    :param x_s: float (default: 0.25)
+        Start distance ratio for the spring-force cut-off smoothing window.
+    :param x_e: float (default: 0.5)
+        End distance ratio for the spring-force cut-off smoothing window.
+    :param repulsion_factor: float (default: 1.1)
+        Balls repel each other below ``repulsion_factor * hardcore_ratio * (r_i + r_j)``;
+        the final gap between fibers is about ``2 (repulsion_factor - 1) r``.
+    :return: int
+        number of packing steps
     """
     rows = []
     arrays = FiberArrays(fs)
     max_radius = np.max(arrays.radius)
+    min_radius = np.min(arrays.radius)
     # cells must be at least as wide as the largest interaction distance
     grid = LinkedCells(image_size, 2 * repulsion_factor * hardcore_ratio * max_radius,
                        arrays.n_balls, is_periodic=is_periodic)
@@ -334,12 +363,11 @@ def run_force_biased_contactpp(
     contact_after_reduction: bool = False,
 ):
     """
-    Run the Contact++ force-biased packing with shortlist-based contact forces.
-
-    Applies repulsion forces to resolve overlaps and spring/angle forces to
-    attract shortlisted contact pairs.  After *steps_tension_reduction*
-    iterations, contact edges that are either no longer in contact or under
-    compression are pruned from the shortlist to allow convergence.
+    Contact++: force-biased packing with additional contact forces that pull the
+    ball pairs of the shortlist together. At step *steps_tension_reduction*, the
+    edges whose balls are not in contact or overlap are removed from the shortlist,
+    and the repulsion range grows from 1.05 to 1.1 times the hard-core distance.
+    Stops when the objective changes by less than *tol* and no balls overlap.
 
     :param fs: list[Fiber]
         Fiber system to be packed.
@@ -357,7 +385,7 @@ def run_force_biased_contactpp(
         Pre-computed contact shortlist (ball-pair edges).
     :param hardcore_ratio: float (default: 1.0)
         Fraction of each ball's radius that may not be penetrated.
-    :param contact_distance: float (default: 1.0)
+    :param contact_distance: float (default: 0.0)
         Maximum surface-to-surface distance for two balls to be considered
         in contact.
     :param output_step_size: int (default: 100)
@@ -383,6 +411,11 @@ def run_force_biased_contactpp(
         Start distance ratio for the spring-force cut-off smoothing window.
     :param x_e: float (default: 0.5)
         End distance ratio for the spring-force cut-off smoothing window.
+    :param contact_after_reduction: bool (default: False)
+        Whether the contact forces of the remaining shortlist edges stay active after
+        the tension reduction. False: no contact forces from *steps_tension_reduction* on.
+    :return: int
+        number of packing steps
     """
     rows = []
     arrays = FiberArrays(fs)

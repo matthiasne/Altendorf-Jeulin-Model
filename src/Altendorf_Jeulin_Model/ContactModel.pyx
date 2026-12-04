@@ -196,11 +196,15 @@ def find_contact_pairs(fs, image_size, boundary_size: int = 0, is_periodic: bool
         image_size = image_size + 2 * boundary_size_vec
     grid = SpatialHashing(image_size, 5 * (max_radius + contact_distance))
     grid.add_fiber_system(fs, is_periodic=is_periodic)
-    
-    for cell in grid.cells:
+
+    for flat_index, cell in enumerate(grid.cells):
         len_cell = len(cell)
         if len_cell > 0:
-            index = grid.get_cell_index_of_coord(cell[0].coordinate[0], cell[0].coordinate[1], cell[0].coordinate[2])
+            # cell index from the position in grid.cells (flat_index = ix + iy*dx + iz*dx*dy),
+            # not from a ball's coordinate, which may lie outside a non-periodic box
+            index[0] = flat_index % grid.division[0]
+            index[1] = (flat_index // grid.division[0]) % grid.division[1]
+            index[2] = flat_index // (grid.division[0] * grid.division[1])
             neighbor_cells = grid.get_younger_neighbor_cell_indices(index[0], index[1], index[2], is_periodic)
             for i in range(len_cell):
                 ball = cell[i]
