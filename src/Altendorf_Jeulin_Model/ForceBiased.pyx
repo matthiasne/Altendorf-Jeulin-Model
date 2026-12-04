@@ -15,12 +15,14 @@ from Altendorf_Jeulin_Model.utils.Statistics import  calculate_kl
 from Altendorf_Jeulin_Model.utils.io_utils import print_stats, print_stats_row, write_gad
 from Altendorf_Jeulin_Model.FiberArrays import FiberArrays
 from Altendorf_Jeulin_Model.utils.SpatialHashingLinked import LinkedCells
-from Altendorf_Jeulin_Model.CalculateForcesArray import calculate_forces_arrays, apply_forces_arrays
-
+from Altendorf_Jeulin_Model.CalculateForcesArray import (calculate_forces_arrays, apply_forces_arrays,
+                                                         contact_pairs_from_shortlist, remove_tense_links)
 
 def run_force_biased(
     fs: list[Fiber],
     image_size,
+    tau: float,
+    repulsion_factor,
     use_end_step_radius: bool = False,
     use_end_step_repulsion: bool = False,
     output_path: str = "examples/outputs/",
@@ -35,10 +37,9 @@ def run_force_biased(
     max_steps: int = 1000,
     tol: float = 1e-3,
     dir_matrix = np.diag([1,1,1]),
-    tau: float = 0.25,
     rho: float = 0.25,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.05, x_e: float = 0.1
+    x_s: float = 0.05, x_e: float = 0.1,
 ):
     """
     Dispatcher for all force-biased packing variants.
@@ -119,7 +120,7 @@ def run_force_biased(
     elif method == "AJ++fast":
         run_force_biased_AJppfast_arrays(fs, image_size, output_path, verbose, is_periodic, hardcore_ratio = hardcore_ratio,
                               output_step_size=output_step_size, max_steps=max_steps, dir_matrix=dir_matrix,
-                                  tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
+                                  tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e, repulsion_factor=repulsion_factor)
     elif method == "Contact++":
         run_force_biased_contactpp(fs, image_size, output_path, verbose, is_periodic, shortlist,
                                    hardcore_ratio = hardcore_ratio, contact_distance=contact_distance,
@@ -145,7 +146,8 @@ def run_force_biased_AJ(
     tau: float = 0.25,
     rho: float = 0.25,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.25, x_e: float = 0.5
+    x_s: float = 0.25, x_e: float = 0.5,
+    repulsion_factor: float = 1.0,
 ):
     """
     Run the force-biased packing by Altendorf & Jeulin, using the original end criteria
@@ -193,63 +195,49 @@ def run_force_biased_AJ(
         End distance ratio for the spring-force cut-off smoothing window.
     """
     rows = []
+    arrays = FiberArrays(fs)
+    max_radius = np.max(arrays.radius)
+    min_radius = np.min(arrays.radius)
+    # cells must be at least as wide as the largest interaction distance
+    grid = LinkedCells(image_size, 2 * repulsion_factor * hardcore_ratio * max_radius,
+                       arrays.n_balls, is_periodic=is_periodic)
+    force_params = dict(hardcore_ratio=hardcore_ratio, repulsion_factor=repulsion_factor,
+                        tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e)
 
-    max_radius = np.max([fiber.get_max_radius() for fiber in fs])
-    min_radius = np.min([fiber.get_min_radius() for fiber in fs])
-
-    grid = sh.SpatialHashing(image_size, 5 * max_radius)
-    grid.add_fiber_system(fs, is_periodic=is_periodic)
-    total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum\
-        = calculate_forces(
-        grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio, repulsion_factor=1,
-        tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-    )
+    (total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff,
+     shortlist_distance_sum, optim_sum) = calculate_forces_arrays(arrays, grid, **force_params)
+    if optim_sum < 1:
+        optim_sum = 1
     prev_optim_sum = optim_sum*optim_sum
     if verbose:
+        arrays.write_back(fs)
         rows.append(print_stats_row(fs, 0, overlap, neighbor_dist,
-                                    0, optim_sum, 0, image_size, dir_matrix, is_periodic))
-    print("We run the force-biased algorithm:")
-    end_force_biased = 0.002 * max(image_size) * max(1, len(fs))
+                                    shortlist_distance_sum, optim_sum, 0, image_size, dir_matrix, is_periodic))
 
+    end_force_biased = 0.002 * max(image_size) * max(1, len(fs))
     for i in range(1, max_steps):
         if total_force_strength < end_force_biased and overlap < 0.1 * min_radius:
             break
-
-        apply_forces(fs)
-        grid = sh.SpatialHashing(image_size, 5 * max_radius)
-        grid.add_fiber_system(fs, is_periodic)
+        apply_forces_arrays(arrays)
         prev_optim_sum = optim_sum
-        total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum\
-            = calculate_forces(
-            grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio,
-            repulsion_factor=1, tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-        )
+        (total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff,
+         shortlist_distance_sum, optim_sum) = calculate_forces_arrays(arrays, grid, **force_params)
         if verbose and i % output_step_size == 0:
+            arrays.write_back(fs)
             rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
-                                        0, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
+                                        shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
                                         image_size, dir_matrix, is_periodic))
-            write_gad(
-                fs,
-                output_path + "model.gad",
-                image_size,
-                is_periodic=is_periodic,
-                )
-    if use_end_step_radius and is_periodic:
-        end_step_radius(fs, overlap, 0.1 * min_radius)
-    if use_end_step_repulsion:
-        end_step_repulsion(fs, max_radius, overlap, image_size)
+            write_gad(fs, output_path + "model.gad", image_size, is_periodic=is_periodic)
 
+    arrays.write_back(fs)
     if verbose:
         rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
                                     shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
                                     image_size, dir_matrix, is_periodic))
-        write_gad(
-            fs,
-            output_path + "model.gad",
-            image_size,
-            is_periodic=is_periodic,
-            )
+        write_gad(fs, output_path + "model.gad", image_size, is_periodic=is_periodic)
         print_stats(output_path + "results.csv", rows)
+    return i
+
 
 
 def run_force_biased_AJpp(
@@ -263,7 +251,7 @@ def run_force_biased_AJpp(
     max_steps: int = 1000,
     tol: float = 1e-3,
     dir_matrix = np.diag([1,1,1]),
-    tau: float = 0.25,
+    tau: float = 1,
     rho: float = 0.25,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
     x_s: float = 0.25, x_e: float = 0.5
@@ -558,7 +546,8 @@ def run_force_biased_contactpp(
     tau: float = 0.25,
     rho: float = 0.25,
     alpha_s: float = 1*np.pi/180, alpha_e: float = 2*np.pi/180,
-    x_s: float = 0.25, x_e: float = 0.5
+    x_s: float = 0.25, x_e: float = 0.5,
+    contact_after_reduction: bool = False,
 ):
     """
     Run the Contact++ force-biased packing with shortlist-based contact forces.
@@ -612,88 +601,63 @@ def run_force_biased_contactpp(
         End distance ratio for the spring-force cut-off smoothing window.
     """
     rows = []
+    arrays = FiberArrays(fs)
+    max_radius = np.max(arrays.radius)
+    # cells for the largest repulsion range used below (repulsion_factor 1.1)
+    grid = LinkedCells(image_size, 2 * 1.1 * hardcore_ratio * max_radius,
+                       arrays.n_balls, is_periodic=is_periodic)
+    contact_pairs = contact_pairs_from_shortlist(arrays, shortlist)
+    params = dict(hardcore_ratio=hardcore_ratio, tau=tau, rho=rho,
+                  alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e,
+                  contact_distance=contact_distance)
 
-    max_radius = max(fiber.get_max_radius() for fiber in fs)
+    def step(i):
+        # before the tension reduction: contact forces with repulsion_factor 1.05
+        if i < steps_tension_reduction:
+            return calculate_forces_arrays(arrays, grid, repulsion_factor=1.05,
+                                           contact_pairs=contact_pairs, **params)
+        return calculate_forces_arrays(arrays, grid, repulsion_factor=1.1,
+                                       contact_pairs=contact_pairs if contact_after_reduction else None,
+                                       **params)
 
-    grid = sh.SpatialHashing(image_size, 5 * max_radius)
-    grid.add_fiber_system(fs, is_periodic=is_periodic)
-    total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, optim_sum\
-        = (calculate_forces(
-        grid, fiber_system=fs, is_periodic=is_periodic, shortlist=shortlist, hardcore_ratio = hardcore_ratio,
-        contact_distance=contact_distance, repulsion_factor=1.05,
-        tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-    ))
+    (total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff,
+     shortlist_distance_sum, optim_sum) = step(0)
     if optim_sum < 1:
         optim_sum = 1
     prev_optim_sum = optim_sum*optim_sum
     if verbose:
+        arrays.write_back(fs)
         rows.append(print_stats_row(fs, 0, overlap, neighbor_dist,
                                     shortlist_distance_sum, optim_sum, 0,
                                     image_size, dir_matrix, is_periodic))
-    print("We run the force-biased algorithm:")
     eps = np.finfo(float).eps
 
     for i in range(1, max_steps):
         if abs(optim_sum - prev_optim_sum)/optim_sum < tol and overlap < eps:
             break
         if i == steps_tension_reduction:
-            print("remove tense links")
-            tense_links = list()
-            for contact_edge in shortlist:
-                ball = fs[contact_edge[0][0]].balls[contact_edge[0][1]]
-                ball2 = fs[contact_edge[1][0]].balls[contact_edge[1][1]]
-                is_in_contact, dist = test_in_contact(ball,
-                    ball2,
-                    image_size=grid.image_size,
-                    is_periodic=is_periodic,
-                    contact_distance=contact_distance,
-                )
-                if not is_in_contact or dist < 0:
-                    tense_links.append(contact_edge)
-            shortlist = [x for x in shortlist if x not in tense_links]
-            print(len(shortlist))
-
-        apply_forces(fs)
-        grid = sh.SpatialHashing(image_size, 5 * max_radius)
-        grid.add_fiber_system(fs, is_periodic)
-        if i < steps_tension_reduction:
-            prev_optim_sum = optim_sum
-            total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum,\
-                optim_sum = (calculate_forces(
-                grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio,
-                shortlist=shortlist, contact_distance=contact_distance, repulsion_factor=1.05,
-                tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-            ))
-        else:
-            prev_optim_sum = optim_sum
-            total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff, shortlist_distance_sum, \
-                optim_sum = (calculate_forces(
-                grid, fiber_system=fs, is_periodic=is_periodic, hardcore_ratio = hardcore_ratio,
-                contact_distance=contact_distance, repulsion_factor=1.1,
-                tau=tau, rho=rho, alpha_s=alpha_s, alpha_e=alpha_e, x_s=x_s, x_e=x_e
-            ))
+            contact_pairs = remove_tense_links(arrays, grid, contact_pairs, contact_distance)
+            if verbose:
+                print("remove tense links:", len(contact_pairs), "edges left")
+        apply_forces_arrays(arrays)
+        prev_optim_sum = optim_sum
+        (total_force_strength, max_force_strength, overlap, neighbor_dist, angle_diff,
+         shortlist_distance_sum, optim_sum) = step(i)
         if verbose and i % output_step_size == 0:
+            arrays.write_back(fs)
             rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
                                         shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
                                         image_size, dir_matrix, is_periodic))
-            write_gad(
-                fs,
-                output_path + "model.gad",
-                image_size,
-                is_periodic=is_periodic,
-                )
+            write_gad(fs, output_path + "model.gad", image_size, is_periodic=is_periodic)
 
+    arrays.write_back(fs)
     if verbose:
         rows.append(print_stats_row(fs, i, overlap, neighbor_dist,
                                     shortlist_distance_sum, optim_sum, abs(optim_sum - prev_optim_sum)/optim_sum,
                                     image_size, dir_matrix, is_periodic))
-        write_gad(
-            fs,
-            output_path + "model.gad",
-            image_size,
-            is_periodic=is_periodic,
-            )
+        write_gad(fs, output_path + "model.gad", image_size, is_periodic=is_periodic)
         print_stats(output_path + "results.csv", rows)
+    return i
 
 
 def end_step_radius(fs: list[Fiber], overlap: float, max_overlap: float):
